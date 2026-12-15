@@ -1,0 +1,70 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:models="using:DotnetEnvUI.Models"
+        x:Class="DotnetEnvUI.Views.RemovalDialog"
+        x:DataType="models:RemovalPlan"
+        Width="720" Height="520" MinWidth="520" MinHeight="360"
+        WindowStartupLocation="CenterOwner"
+        Icon="/Assets/dotnetenvui.ico"
+        Title="Remove SDKs and runtimes">
+    <Window.Styles>
+        <Style Selector="TextBlock.Hint">
+            <Setter Property="Foreground" Value="{DynamicResource SubtleForegroundBrush}" />
+            <Setter Property="FontSize" Value="12" />
+        </Style>
+        <Style Selector="SelectableTextBlock.Code">
+            <Setter Property="FontFamily" Value="Cascadia Mono,Consolas,Menlo,DejaVu Sans Mono,monospace" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+    </Window.Styles>
+    <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="16">
+        <TextBlock Grid.Row="0" TextWrapping="Wrap" Margin="0,0,0,10"
+                   Text="Check what happens to each item. The app only deletes folders your user owns; anything an installer or a package manager put there is removed with the command shown." />
+
+        <Border Grid.Row="1" IsVisible="{Binding HasWarnings}" Padding="10,8" CornerRadius="4" BorderThickness="1" Margin="0,0,0,10"
+                Background="{DynamicResource WarningBackgroundBrush}" BorderBrush="{DynamicResource WarningBorderBrush}">
+            <ItemsControl ItemsSource="{Binding Warnings}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="x:String">
+                        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource WarningForegroundBrush}" Text="{Binding}" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Border>
+
+        <ScrollViewer Grid.Row="2">
+            <ItemsControl ItemsSource="{Binding Steps}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:RemovalStep">
+                        <Border BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1" Padding="0,8">
+                            <StackPanel Spacing="4">
+                                <Grid ColumnDefinitions="*,Auto">
+                                    <TextBlock FontWeight="SemiBold" Text="{Binding Target.Label}" />
+                                    <TextBlock Grid.Column="1" Classes="Hint" Text="{Binding ActionText}" />
+                                </Grid>
+                                <TextBlock Classes="Hint" Text="{Binding Target.Directory}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock TextWrapping="Wrap" Text="{Binding Note}" />
+                                <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasCommand}">
+                                    <Border Background="{DynamicResource CodeBackgroundBrush}" CornerRadius="4" Padding="8,4">
+                                        <SelectableTextBlock Classes="Code" Text="{Binding Command}" />
+                                    </Border>
+                                    <Button Grid.Column="1" Margin="8,0,0,0" VerticalAlignment="Center"
+                                            Tag="{Binding Command}" Click="CopyCommand_OnClick">Copy</Button>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+
+        <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto,Auto" Margin="0,12,0,0">
+            <Button Grid.Column="0" IsVisible="{Binding HasManualScript}" Click="CopyAll_OnClick">Copy all commands</Button>
+            <Button Grid.Column="2" Margin="0,0,8,0" MinWidth="90" Click="Cancel_OnClick" x:Name="CancelButton">Cancel</Button>
+            <Button Grid.Column="3" MinWidth="90" Classes="accent" x:Name="ConfirmButton" Click="Confirm_OnClick"
+                    IsVisible="{Binding HasDirectSteps}"
+                    Content="{Binding DirectCount, StringFormat='Delete {0} folder(s)'}" />
+        </Grid>
+    </Grid>
+</Window>
