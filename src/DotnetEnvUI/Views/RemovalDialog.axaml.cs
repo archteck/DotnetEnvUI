@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using DotnetEnvUI.Models;
+using DotnetEnvUI.Services;
 
 namespace DotnetEnvUI.Views;
 
@@ -44,6 +45,26 @@ public partial class RemovalDialog : Window
         if (Clipboard is { } clipboard)
         {
             await clipboard.SetTextAsync(text);
+        }
+    }
+
+    private void RunUninstaller_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: RemovalStep { Uninstaller: { } uninstaller } } button)
+        {
+            return;
+        }
+
+        var error = UninstallerLauncher.Start(uninstaller);
+        if (error is null)
+        {
+            button.IsEnabled = false;
+            button.Content = "Uninstaller started";
+            ResultText.Text = "When the uninstaller finishes, press Refresh (F5) in the main window.";
+        }
+        else
+        {
+            ResultText.Text = error;
         }
     }
 
