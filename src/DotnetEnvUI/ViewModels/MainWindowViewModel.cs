@@ -374,11 +374,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         }
     }
 
-    public RemovalPlan BuildRemovalPlan()
+    public Task<RemovalPlan> BuildRemovalPlanAsync()
     {
+        // Snapshot on the UI thread; the planner asks the package manager or the registry, so it runs off it.
         var targets = Sdks.Where(s => s.IsSelected).Select(s => RemovalTarget.From(s.Sdk))
-            .Concat(Runtimes.Where(r => r.IsSelected).Select(r => RemovalTarget.From(r.Runtime)));
-        return _planner.Plan(targets, Sdks.Select(s => s.Sdk), _sdkUsage);
+            .Concat(Runtimes.Where(r => r.IsSelected).Select(r => RemovalTarget.From(r.Runtime)))
+            .ToList();
+        var installed = Sdks.Select(s => s.Sdk).ToList();
+        var usage = _sdkUsage;
+        return Task.Run(() => _planner.Plan(targets, installed, usage));
     }
 
     [RelayCommand]
@@ -390,17 +394,30 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
-        var plan = BuildRemovalPlan();
+        IsBusy = true;
+        StatusMessage = "Checking how each version was installed...";
+        RemovalPlan plan;
+        try
+        {
+            plan = await BuildRemovalPlanAsync();
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+
         if (ConfirmRemoval is null || !await ConfirmRemoval(plan))
         {
-            StatusMessage = "Removal cancelled.";
+            StatusMessage = plan.UninstallerSteps.Any()
+                ? "If you started an uninstaller, press Refresh (F5) when it finishes."
+                : "Removal cancelled.";
             return;
         }
 
         var direct = plan.DirectSteps.ToList();
         if (direct.Count == 0)
         {
-            StatusMessage = "Nothing removed by the app: run the commands shown, then Refresh.";
+            StatusMessage = "Nothing removed by the app: finish the steps shown, then Refresh (F5).";
             return;
         }
 
@@ -430,7 +447,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var removed = direct.Count - failures.Count;
         var manual = plan.ManualSteps.Count();
         StatusMessage = failures.Count == 0
-            ? $"Removed {removed} item(s)." + (manual > 0 ? $" {manual} more need the commands shown." : string.Empty)
+            ? $"Removed {removed} item(s)." + (manual > 0 ? $" {manual} more need the steps shown." : string.Empty)
             : $"Removed {removed}, failed {failures.Count}: {string.Join("; ", failures)}";
     }
 

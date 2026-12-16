@@ -15,12 +15,14 @@ Desktop app (Avalonia, .NET 11) to see the .NET SDKs and runtimes installed on t
 
 ## Removing versions
 
-*Remove selected* first shows what will happen to each item:
+*Remove selected* first asks the system how each version was installed, then shows what will happen to it. It only offers what works on this machine:
 
-- Folders your user owns (for example `~/.dotnet`, from `dotnet-install`) are deleted by the app, after you confirm.
-- Anything an installer or package manager owns gets the command that removes it properly, ready to copy: `sudo apt remove dotnet-sdk-10.0` for Linux packages, `sudo rm -rf …` for system folders on macOS, and Microsoft's `dotnet-core-uninstall` (or *Settings > Apps*) on Windows. The app never asks for admin rights.
+- **Windows**: versions installed by the .NET installers are listed in *Settings > Apps*; the app finds that entry in the registry and its *Run uninstaller* button starts Microsoft's own uninstaller (which asks for admin rights). Versions that came with Visual Studio and have no entry point you to the Visual Studio Installer. No extra tools are needed.
+- **Linux**: it asks `dpkg`, `rpm` or `pacman` which package owns the folder and gives the remove command for the package manager that is installed (`apt`, `dnf`, `zypper`, `pacman`, …). Folders no package owns get `sudo rm -rf`.
+- **macOS**: `sudo rm -rf` on the version folder, as Microsoft documents.
+- Folders your user owns and no installer claims (for example `~/.dotnet`, from `dotnet-install`) are deleted by the app, after you confirm.
 
-It warns before you remove every SDK, or an SDK that a scanned `global.json` uses today.
+The app never asks for admin rights itself. It warns before you remove every SDK, or an SDK that a scanned `global.json` uses today.
 
 ![Removal plan](docs/images/remove.png)
 

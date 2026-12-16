@@ -4,16 +4,27 @@ using DotnetEnvUI.Models;
 namespace DotnetEnvUI.Services;
 
 /// <summary>
-/// Decides how each SDK or runtime can be removed on this OS. Folders the user owns are deleted by the app;
-/// anything an installer or a package manager owns gets the command that removes it properly.
+/// Decides how each SDK or runtime can be removed on this OS, using only what the machine has: folders the user
+/// owns are deleted by the app, a Linux package is removed with the package manager that owns it, a Windows
+/// install with the uninstaller Windows registered for it. Nothing is suggested that the machine can't run.
 /// </summary>
-public sealed class RemovalPlanner(OSPlatform os, Func<string, bool> canWrite)
+public sealed class RemovalPlanner(OSPlatform os, Func<string, bool> canWrite, IInstallOwnerLookup? owners = null)
 {
-    // Ubuntu, Fedora and other distros install their .NET packages in /usr/lib*/dotnet; Microsoft's package feed
-    // uses /usr/share/dotnet.
-    private static readonly string[] s_packageRoots = ["/usr/lib/dotnet/", "/usr/lib64/dotnet/", "/usr/share/dotnet/"];
+    public static RemovalPlanner ForCurrentMachine()
+    {
+        var os = CurrentOs();
+        IInstallOwnerLookup? owners = null;
+        if (OperatingSystem.IsWindows())
+        {
+            owners = WindowsUninstallLookup.ForCurrentMachine();
+        }
+        else if (os == OSPlatform.Linux)
+        {
+            owners = LinuxPackageLookup.ForCurrentMachine();
+        }
 
-    public static RemovalPlanner ForCurrentMachine() => new(CurrentOs(), FileSystemProbe.CanWriteTo);
+        return new RemovalPlanner(os, FileSystemProbe.CanWriteTo, owners);
+    }
 
     public RemovalPlan Plan(IEnumerable<RemovalTarget> targets, IEnumerable<InstalledSdk> installedSdks,
         IReadOnlyDictionary<DotnetVersion, IReadOnlyList<string>>? sdkUsage = null)
@@ -47,72 +58,61 @@ public sealed class RemovalPlanner(OSPlatform os, Func<string, bool> canWrite)
     private RemovalStep PlanOne(RemovalTarget target)
     {
         var dir = target.Directory;
-        var packageInstall = os == OSPlatform.Linux && IsPackageInstall(dir);
-        if (!packageInstall && os != OSPlatform.Windows && canWrite(target.BasePath))
+        var owner = owners?.Find(target);
+
+        if (owner?.Kind == InstallOwnerKind.LinuxPackage)
         {
-            return new RemovalStep(target, true, null, "Your user owns this folder: the app deletes it.");
+            var command = LinuxPackageLookup.RemoveCommand(owner.Manager ?? "rpm", owner.Name);
+            return new RemovalStep(target, false, command,
+                $"Installed by the package {owner.Name}: remove the package, not the folder, or {owner.Manager} " +
+                "will think it is still there. A package holds one version per channel.");
+        }
+
+        if (owner?.Kind == InstallOwnerKind.WindowsInstaller && owner.Uninstaller is { } uninstaller)
+        {
+            var hosting = owner.Name.Contains("Hosting", StringComparison.OrdinalIgnoreCase)
+                ? " This is the Hosting Bundle: it removes the .NET and ASP.NET Core runtimes of this version together."
+                : string.Empty;
+            var visualStudio = owner.Name.Contains("Visual Studio", StringComparison.OrdinalIgnoreCase)
+                ? " It came with Visual Studio, which may put it back: the Visual Studio Installer is the surer way."
+                : string.Empty;
+            return new RemovalStep(target, false, null,
+                $"Listed in Installed apps as \"{owner.Name}\". The button starts Microsoft's uninstaller for it, " +
+                "which asks for admin rights." + hosting + visualStudio,
+                uninstaller);
+        }
+
+        var userOwned = canWrite(target.BasePath) && !(os == OSPlatform.Windows && IsUnderProgramFiles(dir));
+        if (userOwned)
+        {
+            return new RemovalStep(target, true, null, "Your user owns this folder and no installer claims it: the app deletes it.");
         }
 
         if (os == OSPlatform.Windows)
         {
-            if (canWrite(target.BasePath) && !IsUnderProgramFiles(dir))
-            {
-                return new RemovalStep(target, true, null,
-                    "Installed in a folder you own (not by the Windows installer): the app deletes it.");
-            }
-
-            var option = WindowsUninstallOption(target);
-            return option is null
+            return IsUnderProgramFiles(dir)
                 ? new RemovalStep(target, false, null,
-                    "Remove it in Settings > Apps > Installed apps, where it is listed with its version.")
-                : new RemovalStep(target, false, $"dotnet-core-uninstall remove {option} {target.Version}",
-                    "Installed by the Windows installer: remove it in Settings > Apps > Installed apps, or with " +
-                    "Microsoft's dotnet-core-uninstall tool, from an elevated terminal. Deleting the folder would " +
-                    "leave a broken entry in Installed apps.");
+                    "Not listed in Installed apps: it usually came with Visual Studio. Remove it in the Visual Studio " +
+                    "Installer (Modify > Individual components), or by updating Visual Studio.")
+                : new RemovalStep(target, false, null,
+                    "Your user can't change this folder and no installer claims it: delete it as an administrator.");
         }
 
-        if (packageInstall)
+        if (dir.StartsWith("/snap/", StringComparison.Ordinal))
         {
-            var package = LinuxPackageName(target);
-            return package is null
-                ? new RemovalStep(target, false, $"sudo rm -rf {Quote(dir)}", "Installed under the system folder: needs sudo.")
-                : new RemovalStep(target, false, $"sudo apt remove {package}   # or: sudo dnf remove {package}",
-                    $"Installed under a system folder, normally by the package {package} (from your distribution or " +
-                    "Microsoft's feed): remove the package, not the folder. Packages keep one version per channel. " +
-                    $"If you copied it there by hand instead, run: sudo rm -rf {Quote(dir)}");
+            return new RemovalStep(target, false, null,
+                "Installed as a snap: snaps can't drop single versions. Remove the whole snap with snap remove if you no longer need it.");
         }
 
-        var mac = os == OSPlatform.OSX;
+        // No package claims it: a copy made by hand or by an installer that keeps no records (the macOS .pkg).
         return new RemovalStep(target, false, $"sudo rm -rf {Quote(dir)}",
-            mac
+            os == OSPlatform.OSX
                 ? "Installed for all users: deleting the folder with sudo is how Microsoft documents removal on macOS."
-                : "Installed for all users: needs sudo.");
+                : "No package owns this folder and it needs admin rights: delete it with sudo.");
     }
-
-    internal static bool IsPackageInstall(string dir) =>
-        s_packageRoots.Any(root => dir.StartsWith(root, StringComparison.Ordinal));
 
     private static bool IsUnderProgramFiles(string dir) =>
         dir.Contains(@"\Program Files", StringComparison.OrdinalIgnoreCase);
-
-    private static string? WindowsUninstallOption(RemovalTarget target) => target.Kind == ComponentKind.Sdk
-        ? "--sdk"
-        : target.Name switch
-        {
-            "Microsoft.NETCore.App" => "--runtime",
-            "Microsoft.AspNetCore.App" => "--aspnet-runtime",
-            _ => null,
-        };
-
-    // Names used by Ubuntu, Fedora and Microsoft's own feed: dotnet-sdk-10.0, dotnet-runtime-10.0, aspnetcore-runtime-10.0.
-    internal static string? LinuxPackageName(RemovalTarget target) => target.Kind == ComponentKind.Sdk
-        ? $"dotnet-sdk-{target.Version.Channel}"
-        : target.Name switch
-        {
-            "Microsoft.NETCore.App" => $"dotnet-runtime-{target.Version.Channel}",
-            "Microsoft.AspNetCore.App" => $"aspnetcore-runtime-{target.Version.Channel}",
-            _ => null,
-        };
 
     private static string Quote(string path) => "'" + path.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
 

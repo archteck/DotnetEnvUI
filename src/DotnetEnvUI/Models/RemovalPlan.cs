@@ -27,14 +27,25 @@ public sealed record RemovalTarget(ComponentKind Kind, string Name, DotnetVersio
 }
 
 /// <summary>
-/// How one target goes away: the app deletes its folder itself, or the user runs <see cref="Command"/>
-/// (an installer or package manager owns it, or the folder needs admin rights).
+/// How one target goes away: the app deletes its folder itself, starts the uninstaller Windows has for it, or
+/// the user runs <see cref="Command"/> (a package manager owns it, or the folder needs admin rights).
+/// When none of these works, only <see cref="Note"/> is set.
 /// </summary>
-public sealed record RemovalStep(RemovalTarget Target, bool CanDeleteDirectly, string? Command, string Note)
+public sealed record RemovalStep(
+    RemovalTarget Target,
+    bool CanDeleteDirectly,
+    string? Command,
+    string Note,
+    Uninstaller? Uninstaller = null)
 {
-    public string ActionText => CanDeleteDirectly ? "The app deletes" : "Run yourself";
+    public string ActionText => CanDeleteDirectly ? "The app deletes"
+        : Uninstaller is not null ? "Windows uninstaller"
+        : Command is not null ? "Run yourself"
+        : "Can't remove from here";
 
     public bool HasCommand => !string.IsNullOrEmpty(Command);
+
+    public bool HasUninstaller => Uninstaller is not null;
 }
 
 public sealed record RemovalPlan(IReadOnlyList<RemovalStep> Steps, IReadOnlyList<string> Warnings)
@@ -42,6 +53,8 @@ public sealed record RemovalPlan(IReadOnlyList<RemovalStep> Steps, IReadOnlyList
     public IEnumerable<RemovalStep> DirectSteps => Steps.Where(s => s.CanDeleteDirectly);
 
     public IEnumerable<RemovalStep> ManualSteps => Steps.Where(s => !s.CanDeleteDirectly);
+
+    public IEnumerable<RemovalStep> UninstallerSteps => Steps.Where(s => s.Uninstaller is not null);
 
     public int DirectCount => Steps.Count(s => s.CanDeleteDirectly);
 
