@@ -1,5 +1,9 @@
 # DotnetEnvUI
 
+> [!IMPORTANT]
+> **DotnetEnvUI is now part of [DevToolsHub](https://github.com/archteck/DevToolsHub)**, as the *.NET SDKs and runtimes* tool, and this repository is archived.
+> The releases below still work, but new features and fixes only go to DevToolsHub. DevToolsHub reads your DotnetEnvUI settings the first time you open the tool.
+
 Desktop app (Avalonia, .NET 11) to see the .NET SDKs and runtimes installed on this machine, check which SDK a folder's `global.json` picks, and clean up old versions.
 
 ![Installed SDKs and runtimes](docs/images/installed.png)
